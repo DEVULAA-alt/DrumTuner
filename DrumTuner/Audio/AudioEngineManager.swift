@@ -39,6 +39,15 @@ public final class AudioEngineManager {
     public var filterLockTargetHz: Double = 196.0 {
         didSet { pushDSPConfiguration() }
     }
+    /// Filter Lock search bandwidth ratio: 0.15 (±15% Wide), 0.08 (±8% Tight), 0.05 (±5% Precision).
+    public var filterLockToleranceRatio: Double = 0.15 {
+        didSet { pushDSPConfiguration() }
+    }
+
+    /// When enabled, displays the median of the last 3 rapid strikes to eliminate single-tap outliers.
+    public var medianModeEnabled: Bool = true
+    public private(set) var recentStrikeFrequencies: [Double] = []
+    private var lastStrikeTimestamp: Date? = nil
 
     // Ref / Delta (Δ) mode
     public var referenceFrequencyHz: Double? = nil
@@ -159,7 +168,8 @@ public final class AudioEngineManager {
     public var activeSearchBand: (low: Double, high: Double) {
         if filterLockEnabled {
             let target = max(30.0, filterLockTargetHz)
-            return (max(30.0, target * 0.85), min(1000.0, target * 1.15))
+            let tol = filterLockToleranceRatio
+            return (max(30.0, target * (1.0 - tol)), min(1000.0, target * (1.0 + tol)))
         }
         switch tuningMode {
         case .center:
@@ -170,9 +180,23 @@ public final class AudioEngineManager {
         }
     }
 
+    /// Stabilized frequency shown in the Tuner: median of the last 3 rapid strikes when `medianModeEnabled` is active,
+    /// eliminating single-tap outliers while remaining responsive when switching lugs (resets after 3.5 s pause).
+    public var displayedFrequencyHz: Double? {
+        guard let latest = latestStrike?.frequency else { return nil }
+        if medianModeEnabled && recentStrikeFrequencies.count >= 2 {
+            let sorted = recentStrikeFrequencies.sorted()
+            if sorted.count == 2 {
+                return (sorted[0] + sorted[1]) * 0.5
+            }
+            return sorted[sorted.count / 2]
+        }
+        return latest
+    }
+
     /// Signed offset in Hz relative to either the frozen Reference frequency or Filter Lock target.
     public var deltaHz: Double? {
-        guard let measured = latestStrike?.frequency else { return nil }
+        guard let measured = displayedFrequencyHz else { return nil }
         if let ref = referenceFrequencyHz {
             return measured - ref
         }
@@ -197,6 +221,15 @@ public final class AudioEngineManager {
                     self.triggerClippingWarning()
                 }
                 if let newStrike = strike {
+                    let now = newStrike.timestamp
+                    if let last = self.lastStrikeTimestamp, now.timeIntervalSince(last) > 3.5 {
+                        self.recentStrikeFrequencies.removeAll()
+                    }
+                    self.lastStrikeTimestamp = now
+                    self.recentStrikeFrequencies.append(newStrike.frequency)
+                    if self.recentStrikeFrequencies.count > 3 {
+                        self.recentStrikeFrequencies.removeFirst()
+                    }
                     self.latestStrike = newStrike
                     self.strikeCounter += 1
                 }
@@ -313,7 +346,7 @@ public final class AudioEngineManager {
     public func toggleReferenceDelta() {
         if referenceFrequencyHz != nil {
             referenceFrequencyHz = nil
-        } else if let freq = latestStrike?.frequency {
+        } else if let freq = displayedFrequencyHz {
             referenceFrequencyHz = freq
         } else if filterLockEnabled {
             referenceFrequencyHz = filterLockTargetHz
@@ -322,7 +355,7 @@ public final class AudioEngineManager {
 
     public func toggleFilterLock() {
         if !filterLockEnabled {
-            if let current = latestStrike?.frequency {
+            if let current = displayedFrequencyHz {
                 filterLockTargetHz = current
             }
             filterLockEnabled = true
@@ -334,6 +367,8 @@ public final class AudioEngineManager {
     public func clearPeakHold() {
         latestStrike = nil
         referenceFrequencyHz = nil
+        recentStrikeFrequencies.removeAll()
+        lastStrikeTimestamp = nil
     }
 
     /// Loads a preset or calculated target into the Tuner and activates Filter Lock.
@@ -343,6 +378,8 @@ public final class AudioEngineManager {
         filterLockEnabled = enableFilterLock
         toneFrequencyHz = frequencyHz
         referenceFrequencyHz = nil
+        recentStrikeFrequencies.removeAll()
+        lastStrikeTimestamp = nil
     }
 
     public func toggleTone(frequency: Double? = nil) {
@@ -393,7 +430,8 @@ public final class AudioEngineManager {
             noiseGateDB: noiseGateDB,
             transientSkipMs: transientSkipMs,
             filterLockEnabled: filterLockEnabled,
-            filterLockTargetHz: filterLockTargetHz
+            filterLockTargetHz: filterLockTargetHz,
+            filterLockToleranceRatio: filterLockToleranceRatio
         )
         dspWorker?.updateConfiguration(snapshot)
     }

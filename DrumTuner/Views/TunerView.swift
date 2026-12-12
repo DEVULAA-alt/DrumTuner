@@ -5,12 +5,12 @@ public struct TunerView: View {
     @Bindable var audioManager: AudioEngineManager
 
     private var currentPitch: MusicalPitch? {
-        guard let freq = audioManager.latestStrike?.frequency else { return nil }
+        guard let freq = audioManager.displayedFrequencyHz else { return nil }
         return PitchUtilities.pitch(for: freq)
     }
 
     private var meterState: (offset: Double, isInTune: Bool, left: String, center: String, right: String) {
-        guard let strike = audioManager.latestStrike else {
+        guard let displayedFreq = audioManager.displayedFrequencyHz else {
             return (0.0, false, "-15 Hz", "READY", "+15 Hz")
         }
 
@@ -23,7 +23,7 @@ public struct TunerView: View {
         }
 
         // Priority 2: Musical note cents deviation (±5 cents green window)
-        if let pitch = PitchUtilities.pitch(for: strike.frequency) {
+        if let pitch = PitchUtilities.pitch(for: displayedFreq) {
             let norm = max(-1.0, min(1.0, pitch.centsDeviation / 50.0))
             let inTune = abs(pitch.centsDeviation) <= 5.0
             return (norm, inTune, "-50¢", pitch.fullName, "+50¢")
@@ -189,9 +189,9 @@ public struct TunerView: View {
             }
 
             // Oversized Frequency Readout
-            if let strike = audioManager.latestStrike {
+            if let displayedFreq = audioManager.displayedFrequencyHz {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(String(format: "%.1f", strike.frequency))
+                    Text(String(format: "%.1f", displayedFreq))
                         .font(.system(size: 72, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(primaryColor)
@@ -200,6 +200,28 @@ public struct TunerView: View {
                     Text("Hz")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.secondary)
+                }
+
+                // Recent 3-tap repeatability strip + 3-Tap Median toggle
+                HStack(spacing: 8) {
+                    Button {
+                        audioManager.medianModeEnabled.toggle()
+                    } label: {
+                        Text(audioManager.medianModeEnabled ? "3-TAP MED ✓" : "1-TAP RAW")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(audioManager.medianModeEnabled ? .cyan : .secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(audioManager.medianModeEnabled ? Color.cyan.opacity(0.15) : Color.white.opacity(0.06))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    if !audioManager.recentStrikeFrequencies.isEmpty {
+                        Text(audioManager.recentStrikeFrequencies.map { String(format: "%.1f", $0) }.joined(separator: " · "))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Text("---.- Hz")
@@ -372,43 +394,65 @@ public struct TunerView: View {
     }
 
     private var filterLockAdjuster: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.fill")
-                .foregroundStyle(.orange)
-            Text("Target (±15%)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(.orange)
+                Text(String(format: "Lock ±%.0f%%", audioManager.filterLockToleranceRatio * 100.0))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
 
-            Spacer()
+                Spacer()
 
-            Button("-5") {
-                audioManager.filterLockTargetHz = max(35, audioManager.filterLockTargetHz - 5)
+                Button("-5") {
+                    audioManager.filterLockTargetHz = max(35, audioManager.filterLockTargetHz - 5)
+                }
+                .buttonStyle(.bordered)
+                .tint(.orange)
+
+                Button("-1") {
+                    audioManager.filterLockTargetHz = max(35, audioManager.filterLockTargetHz - 1)
+                }
+                .buttonStyle(.bordered)
+                .tint(.orange)
+
+                Text(String(format: "%.1f Hz", audioManager.filterLockTargetHz))
+                    .font(.subheadline.bold().monospacedDigit())
+                    .foregroundStyle(.orange)
+                    .frame(minWidth: 64)
+
+                Button("+1") {
+                    audioManager.filterLockTargetHz = min(600, audioManager.filterLockTargetHz + 1)
+                }
+                .buttonStyle(.bordered)
+                .tint(.orange)
+
+                Button("+5") {
+                    audioManager.filterLockTargetHz = min(600, audioManager.filterLockTargetHz + 5)
+                }
+                .buttonStyle(.bordered)
+                .tint(.orange)
             }
-            .buttonStyle(.bordered)
-            .tint(.orange)
 
-            Button("-1") {
-                audioManager.filterLockTargetHz = max(35, audioManager.filterLockTargetHz - 1)
+            HStack(spacing: 8) {
+                Text("Window:")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach([(0.15, "±15% Wide"), (0.08, "±8% Tight"), (0.05, "±5% Precision")], id: \.0) { ratio, label in
+                    let isSelected = abs(audioManager.filterLockToleranceRatio - ratio) < 0.001
+                    Button(label) {
+                        audioManager.filterLockToleranceRatio = ratio
+                    }
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(isSelected ? Color.orange.opacity(0.32) : Color.white.opacity(0.06))
+                    .foregroundStyle(isSelected ? .orange : .secondary)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                }
+                Spacer()
             }
-            .buttonStyle(.bordered)
-            .tint(.orange)
-
-            Text(String(format: "%.1f Hz", audioManager.filterLockTargetHz))
-                .font(.subheadline.bold().monospacedDigit())
-                .foregroundStyle(.orange)
-                .frame(minWidth: 68)
-
-            Button("+1") {
-                audioManager.filterLockTargetHz = min(600, audioManager.filterLockTargetHz + 1)
-            }
-            .buttonStyle(.bordered)
-            .tint(.orange)
-
-            Button("+5") {
-                audioManager.filterLockTargetHz = min(600, audioManager.filterLockTargetHz + 5)
-            }
-            .buttonStyle(.bordered)
-            .tint(.orange)
         }
         .font(.caption.bold())
         .padding(.horizontal, 12)

@@ -21,6 +21,8 @@ public struct DSPConfiguration: Equatable, Sendable {
     public var clippingThreshold: Float
     /// Relative dB threshold below global peak used in Center mode to favor the lowest dominant f01 mode.
     public var centerPeakRelativeThresholdDB: Float
+    /// Minimum tonal SNR (in dB above band median noise floor) required to accept a strike reading.
+    public var minValidSNRDB: Float
 
     public init(
         sampleRate: Double = 48_000.0,
@@ -34,7 +36,8 @@ public struct DSPConfiguration: Equatable, Sendable {
         filterLockTargetHz: Double = 196.0,
         filterLockToleranceRatio: Double = 0.15,
         clippingThreshold: Float = 0.98,
-        centerPeakRelativeThresholdDB: Float = -12.0
+        centerPeakRelativeThresholdDB: Float = -12.0,
+        minValidSNRDB: Float = 10.0
     ) {
         self.sampleRate = sampleRate
         self.mode = mode
@@ -48,6 +51,7 @@ public struct DSPConfiguration: Equatable, Sendable {
         self.filterLockToleranceRatio = filterLockToleranceRatio
         self.clippingThreshold = clippingThreshold
         self.centerPeakRelativeThresholdDB = centerPeakRelativeThresholdDB
+        self.minValidSNRDB = minValidSNRDB
     }
 }
 
@@ -484,8 +488,11 @@ public final class DrumDSPEngine {
             }
         }
 
-        // 9. SNR-based confidence (0.0...1.0)
+        // 9. SNR-based confidence (0.0...1.0) & non-tonal rejection
         let snrDB = max(0.0, selectedPeak.magnitudeDB - noiseFloorDB)
+        guard snrDB >= config.minValidSNRDB else {
+            return nil
+        }
         let confidence = Double(min(max((snrDB - 6.0) / 20.0, 0.0), 1.0))
 
         // 10. Downsample spectrum for 60 FPS Canvas rendering (30–600 Hz)

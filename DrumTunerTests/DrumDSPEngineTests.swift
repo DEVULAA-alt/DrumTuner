@@ -276,4 +276,43 @@ final class DrumDSPEngineTests: XCTestCase {
         XCTAssertTrue(r2.isSplitModeDetected, "Expected split-mode doublet to be flagged on tap 2")
         XCTAssertLessThan(abs(r1.frequency - r2.frequency), 1.5, "Stabilized doublet readings should not jump 10 Hz between taps")
     }
+
+    func testPrecisionFilterLock5PercentRejects365HzOvertone() {
+        // Real-world snare resonant head scenario: a louder 365 Hz coupled mode sits 36 Hz below the 401 Hz lug.
+        // With ±5% Precision Filter Lock around 398 Hz (378–418 Hz), 365 Hz must be completely ignored.
+        let totalSamples = Int(0.55 * sampleRate)
+        let leadIn = Int(0.020 * sampleRate)
+        let stickLen = Int(0.030 * sampleRate)
+        var rng = SeededRNG(seed: 1337)
+        var signal = [Float](repeating: 0.0, count: totalSamples)
+        let twoPi = 2.0 * Double.pi
+        for i in 0..<totalSamples {
+            var s = Double(rng.nextUniform()) * 0.002
+            if i >= leadIn {
+                let n = i - leadIn
+                let t = Double(n) / sampleRate
+                if n < stickLen {
+                    s += Double(rng.nextUniform()) * 0.65 * exp(-t / 0.012)
+                }
+                s += 0.55 * exp(-t / 0.22) * sin(twoPi * 365.0 * t)
+                s += 0.35 * exp(-t / 0.20) * sin(twoPi * 401.0 * t + 0.5)
+            }
+            signal[i] = Float(max(-0.95, min(0.95, s)))
+        }
+
+        let config = DSPConfiguration(
+            sampleRate: sampleRate,
+            mode: .edge,
+            filterLockEnabled: true,
+            filterLockTargetHz: 398.0,
+            filterLockToleranceRatio: 0.05
+        )
+        let engine = DrumDSPEngine(configuration: config)
+        let (strikes, _) = runEngine(engine, signal: signal)
+
+        XCTAssertEqual(strikes.count, 1)
+        if let result = strikes.first {
+            XCTAssertEqual(result.frequency, 401.0, accuracy: 0.5, "±5% Precision Filter Lock must isolate 401 Hz and ignore 365 Hz")
+        }
+    }
 }
