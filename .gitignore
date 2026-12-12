@@ -1,0 +1,17 @@
+# Xcode & XcodeGen
+*.xcodeproj/
+*.xcworkspace/
+build/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+*.swp
+*~.nib
+
+# SwiftPM
+.build/
+.swiftpm/

@@ -1,0 +1,55 @@
+name: DrumTuner
+options:
+  bundleIdPrefix: com.drumtuner
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "15.4"
+  createIntermediateGroups: true
+  defaultConfig: Release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+targets:
+  DrumTuner:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DrumTuner
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.drumtuner.app
+        INFOPLIST_FILE: DrumTuner/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        PRODUCT_NAME: DrumTuner
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+    scheme:
+      testTargets:
+        - DrumTunerTests
+      gatherCoverageData: false
+
+  DrumTunerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DrumTunerTests
+    dependencies:
+      - target: DrumTuner
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.drumtuner.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/DrumTuner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/DrumTuner"
+        BUNDLE_LOADER: "$(TEST_HOST)"
