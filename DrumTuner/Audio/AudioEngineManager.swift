@@ -151,7 +151,7 @@ public final class AudioEngineManager {
     private var clippingClearTask: Task<Void, Never>? = nil
     private var isTapInstalled: Bool = false
     private var isToneNodeAttached: Bool = false
-    private var interruptionObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var interruptionObserver: NSObjectProtocol?
 
     // MARK: - Computed Helpers
 
