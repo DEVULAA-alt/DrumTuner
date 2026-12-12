@@ -37,7 +37,7 @@ public struct DSPConfiguration: Equatable, Sendable {
         filterLockToleranceRatio: Double = 0.15,
         clippingThreshold: Float = 0.98,
         centerPeakRelativeThresholdDB: Float = -12.0,
-        minValidSNRDB: Float = 10.0
+        minValidSNRDB: Float = 8.0
     ) {
         self.sampleRate = sampleRate
         self.mode = mode
@@ -393,9 +393,14 @@ public final class DrumDSPEngine {
         let maxBin = min(Self.halfFFTSize - 2, Int(ceil(bandHigh / binResolution)))
         guard minBin < maxBin else { return nil }
 
-        // 6. Estimate noise floor (median dB in search band) for SNR confidence
-        let bandSlice = Array(magnitudesDB[minBin...maxBin]).sorted()
-        let noiseFloorDB = bandSlice[bandSlice.count / 2]
+        // 6. Estimate broadband noise floor (median dB across 35–600 Hz).
+        // Using the broadband range (instead of `minBin...maxBin`) is critical at low frequencies
+        // (e.g. 73 Hz or 103 Hz floor tom with Filter Lock), where a narrow ±5–15% band can be
+        // narrower than the Blackman-Harris main lobe and falsely collapse SNR.
+        let broadMinBin = max(2, Int(floor(35.0 / binResolution)))
+        let broadMaxBin = min(Self.halfFFTSize - 2, Int(ceil(600.0 / binResolution)))
+        let broadSlice = Array(magnitudesDB[broadMinBin...broadMaxBin]).sorted()
+        let noiseFloorDB = broadSlice[broadSlice.count / 2]
 
         // 7. Collect local maxima with minimum spacing (~6 Hz) to avoid sidelobe duplicates
         let minPeakSpacingBins = max(4, Int((6.0 / binResolution).rounded()))

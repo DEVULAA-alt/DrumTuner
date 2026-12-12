@@ -315,4 +315,43 @@ final class DrumDSPEngineTests: XCTestCase {
             XCTAssertEqual(result.frequency, 401.0, accuracy: 0.5, "±5% Precision Filter Lock must isolate 401 Hz and ignore 365 Hz")
         }
     }
+
+    func testFloorTomDetectionWithNarrowFilterLock() {
+        // Regression test: at 73 Hz (Center) and 103 Hz (Edge) with ±5% Filter Lock,
+        // the search band is only ~7–10 Hz wide (narrower than the Blackman-Harris main lobe).
+        // Broadband noise floor estimation must still report high SNR and detect every strike reliably.
+        let centerSignal = synthesizeDrumStrike(f01: 73.0, amp01: 0.45, amp11: 0.35, seed: 2001)
+        let centerConfig = DSPConfiguration(
+            sampleRate: sampleRate,
+            mode: .center,
+            filterLockEnabled: true,
+            filterLockTargetHz: 73.4,
+            filterLockToleranceRatio: 0.05
+        )
+        let centerEngine = DrumDSPEngine(configuration: centerConfig)
+        let (centerStrikes, _) = runEngine(centerEngine, signal: centerSignal)
+
+        XCTAssertEqual(centerStrikes.count, 1, "Floor tom 73 Hz Center with ±5% Lock must trigger reliably")
+        if let r = centerStrikes.first {
+            XCTAssertEqual(r.frequency, 73.0, accuracy: 0.5)
+            XCTAssertGreaterThan(r.snrDB, 15.0)
+        }
+
+        let lugSignal = synthesizeDrumStrike(f01: 103.0 / 1.593, amp01: 0.25, amp11: 0.50, seed: 2002)
+        let edgeConfig = DSPConfiguration(
+            sampleRate: sampleRate,
+            mode: .edge,
+            filterLockEnabled: true,
+            filterLockTargetHz: 103.0,
+            filterLockToleranceRatio: 0.05
+        )
+        let edgeEngine = DrumDSPEngine(configuration: edgeConfig)
+        let (edgeStrikes, _) = runEngine(edgeEngine, signal: lugSignal)
+
+        XCTAssertEqual(edgeStrikes.count, 1, "Floor tom 103 Hz Edge with ±5% Lock must trigger reliably")
+        if let r = edgeStrikes.first {
+            XCTAssertEqual(r.frequency, 103.0, accuracy: 0.5)
+            XCTAssertGreaterThan(r.snrDB, 15.0)
+        }
+    }
 }
