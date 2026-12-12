@@ -200,8 +200,11 @@ public final class DrumDSPEngine {
 
         var completedStrike: StrikeAnalysisResult? = nil
         let transientSkipSamples = Int((config.transientSkipMs / 1000.0 * config.sampleRate).rounded())
+        let effectiveCaptureMs = (config.mode == .edge)
+            ? min(config.captureWindowMs, 200.0)
+            : config.captureWindowMs
         let captureTargetSamples = min(
-            Int((config.captureWindowMs / 1000.0 * config.sampleRate).rounded()),
+            Int((effectiveCaptureMs / 1000.0 * config.sampleRate).rounded()),
             Self.maxCaptureSamples
         )
         let refractorySamples = Int((config.refractoryMs / 1000.0 * config.sampleRate).rounded())
@@ -448,6 +451,39 @@ public final class DrumDSPEngine {
             }
         }
 
+        // 8b. Split-Mode Doublet Stabilization (Edge / Filter Lock)
+        // On high-tension or unevenly tensioned heads (especially snare resonant heads near the snare bed),
+        // the degenerate (1,1) mode splits into two closely spaced peaks ~5-15 Hz apart.
+        // Without stabilization, tiny stick-position differences flip which peak is +0.2 dB louder,
+        // causing 10 Hz jumps between taps. Computing the power-weighted centroid across the doublet
+        // yields a smooth, monotonic reading while flagging `isSplitModeDetected`.
+        var finalFrequency = selectedPeak.frequency
+        var isSplitModeDetected = false
+
+        if config.mode == .edge || config.filterLockEnabled {
+            let doubletNeighbors = distinctPeaks.filter { candidate in
+                let sep = abs(candidate.frequency - selectedPeak.frequency)
+                let dbDiff = selectedPeak.magnitudeDB - candidate.magnitudeDB
+                return sep >= 4.0 && sep <= 18.0 && dbDiff >= 0.0 && dbDiff <= 4.0
+            }
+
+            if !doubletNeighbors.isEmpty {
+                isSplitModeDetected = true
+                let cluster = [selectedPeak] + doubletNeighbors
+                let refDB = Double(selectedPeak.magnitudeDB)
+                var weightedFreqSum = 0.0
+                var weightSum = 0.0
+                for peak in cluster {
+                    let linearPower = pow(10.0, (Double(peak.magnitudeDB) - refDB) / 10.0)
+                    weightedFreqSum += peak.frequency * linearPower
+                    weightSum += linearPower
+                }
+                if weightSum > 0.0 {
+                    finalFrequency = weightedFreqSum / weightSum
+                }
+            }
+        }
+
         // 9. SNR-based confidence (0.0...1.0)
         let snrDB = max(0.0, selectedPeak.magnitudeDB - noiseFloorDB)
         let confidence = Double(min(max((snrDB - 6.0) / 20.0, 0.0), 1.0))
@@ -464,7 +500,7 @@ public final class DrumDSPEngine {
         let topMarkers = Array(distinctPeaks.prefix(6)).sorted { $0.frequency < $1.frequency }
 
         return StrikeAnalysisResult(
-            frequency: selectedPeak.frequency,
+            frequency: finalFrequency,
             peakMagnitudeDB: selectedPeak.magnitudeDB,
             snrDB: snrDB,
             confidence: confidence,
@@ -474,6 +510,7 @@ public final class DrumDSPEngine {
             activeBandLow: bandLow,
             activeBandHigh: bandHigh,
             detectedPeaks: topMarkers,
+            isSplitModeDetected: isSplitModeDetected,
             timestamp: Date()
         )
     }

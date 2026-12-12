@@ -169,7 +169,18 @@ public struct TunerView: View {
                 Spacer()
 
                 if let strike = audioManager.latestStrike {
-                    confidenceBadge(confidence: strike.confidence, snrDB: strike.snrDB)
+                    HStack(spacing: 6) {
+                        if strike.isSplitModeDetected {
+                            Text("SPLIT PEAK")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.orange.opacity(0.16))
+                                .clipShape(Capsule())
+                        }
+                        confidenceBadge(confidence: strike.confidence, snrDB: strike.snrDB)
+                    }
                 } else {
                     Text("STRIKE DRUM")
                         .font(.caption.weight(.semibold))

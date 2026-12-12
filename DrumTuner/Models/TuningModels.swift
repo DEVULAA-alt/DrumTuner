@@ -75,6 +75,8 @@ public struct StrikeAnalysisResult: Equatable, Sendable {
     public let activeBandHigh: Double
     /// Top detected spectral peaks for visual markers.
     public let detectedPeaks: [SpectralPeak]
+    /// True when a closely spaced doublet (4–18 Hz, within 4 dB) is detected (e.g. uneven opposite lugs or snare bed).
+    public let isSplitModeDetected: Bool
     /// Timestamp of the strike.
     public let timestamp: Date
 
@@ -89,6 +91,7 @@ public struct StrikeAnalysisResult: Equatable, Sendable {
         activeBandLow: Double,
         activeBandHigh: Double,
         detectedPeaks: [SpectralPeak],
+        isSplitModeDetected: Bool = false,
         timestamp: Date = Date()
     ) {
         self.frequency = frequency
@@ -101,6 +104,7 @@ public struct StrikeAnalysisResult: Equatable, Sendable {
         self.activeBandLow = activeBandLow
         self.activeBandHigh = activeBandHigh
         self.detectedPeaks = detectedPeaks
+        self.isSplitModeDetected = isSplitModeDetected
         self.timestamp = timestamp
     }
 }

@@ -231,4 +231,49 @@ final class DrumDSPEngineTests: XCTestCase {
 
         XCTAssertTrue(strikes.isEmpty, "Noise gate must ignore signals below threshold")
     }
+
+    func testSplitModeDoubletStabilization() {
+        // Synthesize a split (1,1) doublet (389 Hz + 399 Hz) on a snare resonant head.
+        // Flip which peak is +0.5 dB louder between tap 1 and tap 2; engine must stay stable (< 1.5 Hz swing)
+        // instead of jumping 10 Hz back and forth.
+        func makeDoublet(ampLow: Double, ampHigh: Double) -> [Float] {
+            let totalSamples = Int(0.55 * sampleRate)
+            let leadIn = Int(0.020 * sampleRate)
+            let stickLen = Int(0.030 * sampleRate)
+            var rng = SeededRNG(seed: 909)
+            var buf = [Float](repeating: 0.0, count: totalSamples)
+            let twoPi = 2.0 * Double.pi
+            for i in 0..<totalSamples {
+                var s = Double(rng.nextUniform()) * 0.002
+                if i >= leadIn {
+                    let n = i - leadIn
+                    let t = Double(n) / sampleRate
+                    if n < stickLen {
+                        s += Double(rng.nextUniform()) * 0.65 * exp(-t / 0.012)
+                    }
+                    s += ampLow * exp(-t / 0.18) * sin(twoPi * 389.0 * t)
+                    s += ampHigh * exp(-t / 0.18) * sin(twoPi * 399.0 * t + 0.7)
+                }
+                buf[i] = Float(max(-0.95, min(0.95, s)))
+            }
+            return buf
+        }
+
+        let config = DSPConfiguration(sampleRate: sampleRate, mode: .edge, filterLockEnabled: true, filterLockTargetHz: 398.0)
+
+        let engine1 = DrumDSPEngine(configuration: config)
+        let (strikes1, _) = runEngine(engine1, signal: makeDoublet(ampLow: 0.42, ampHigh: 0.40))
+
+        let engine2 = DrumDSPEngine(configuration: config)
+        let (strikes2, _) = runEngine(engine2, signal: makeDoublet(ampLow: 0.40, ampHigh: 0.42))
+
+        guard let r1 = strikes1.first, let r2 = strikes2.first else {
+            XCTFail("Expected both doublet strikes to be detected")
+            return
+        }
+
+        XCTAssertTrue(r1.isSplitModeDetected, "Expected split-mode doublet to be flagged on tap 1")
+        XCTAssertTrue(r2.isSplitModeDetected, "Expected split-mode doublet to be flagged on tap 2")
+        XCTAssertLessThan(abs(r1.frequency - r2.frequency), 1.5, "Stabilized doublet readings should not jump 10 Hz between taps")
+    }
 }
