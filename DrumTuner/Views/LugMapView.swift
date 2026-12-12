@@ -110,9 +110,9 @@ public struct LugMapView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        audioManager.tuningMode = .edge
+                        audioManager.tuningMode = (audioManager.tuningMode == .edge) ? .center : .edge
                     } label: {
-                        Text(audioManager.tuningMode == .edge ? "Edge Mode ✓" : "Switch to Edge")
+                        Text(audioManager.tuningMode == .edge ? "Edge Mode ✓" : "Center Mode")
                             .font(.caption.bold())
                             .foregroundStyle(audioManager.tuningMode == .edge ? .green : .orange)
                     }
